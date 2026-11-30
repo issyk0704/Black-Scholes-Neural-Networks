@@ -93,9 +93,16 @@ def latest_snapshot(ticker: str, before=None, directory: Path | None = None) -> 
 
 def horizon_ends(session) -> dict[str, pd.Timestamp]:
     """The last day of each horizon that starts with ``session``: the session itself,
-    that week's Friday and the month's last weekday (holidays aren't known)."""
+    that week's Friday and the month's last weekday (holidays aren't known). A month that
+    ends before the week does (Mon 30 Nov 2026: month 30 Nov, week Fri 4 Dec) runs to the next
+    month's last weekday instead: a month shorter than the week made its 1σ smaller than the
+    week's, and the widen check dropped every market (no card on 30 Nov 2026)."""
     day = pd.Timestamp(session).normalize()
-    return {"day": day, "week": day + pd.Timedelta(days=4 - day.weekday()), "month": pd.offsets.BMonthEnd().rollforward(day)}
+    week = day + pd.Timedelta(days=4 - day.weekday())
+    month = pd.offsets.BMonthEnd().rollforward(day)
+    if month < week:
+        month = pd.offsets.BMonthEnd().rollforward(month + pd.Timedelta(days=1))
+    return {"day": day, "week": week, "month": month}
 
 
 def next_session(after) -> pd.Timestamp:
