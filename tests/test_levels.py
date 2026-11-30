@@ -435,6 +435,8 @@ def test_compute_zero_dte_falls_back_to_nearest_expiry():
     ("2026-10-09", "2026-10-09", "2026-10-30"),  # Friday: the week ends today
     ("2026-10-30", "2026-10-30", "2026-10-30"),  # the month's last weekday
     ("2026-05-29", "2026-05-29", "2026-05-29"),  # Friday 29 May; 31 May is a Sunday
+    ("2026-11-30", "2026-12-04", "2026-12-31"),  # Monday month end: month runs to December's end
+    ("2026-12-28", "2027-01-01", "2027-01-29"),  # month ends Thu 31 Dec, before Friday 1 Jan
 ])
 def test_horizon_ends(session, week, month):
     ends = lv.horizon_ends(session)
