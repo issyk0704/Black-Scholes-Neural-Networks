@@ -491,7 +491,7 @@ def gather(markets: list[str], zero_dte: bool, source: str, before: dt.date | No
 
 
 def contract_for(symbol: str) -> str:
-    """The futures contract a market's card is priced in: ours by the open-interest rule (contracts.py)."""
+    """The futures contract a market's card is priced in: the one TradingView's NQ1! shows (contracts.py)."""
     return contracts.futures_ticker(symbol)
 
 

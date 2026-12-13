@@ -25,20 +25,25 @@ def test_dow_contracts_trade_on_cbot():
     assert contracts.quarterly_contracts("YM", dt.date(2026, 11, 13)) == ["YMZ26.CBT", "YMH27.CBT"]
 
 
-@pytest.mark.parametrize("front_oi, next_oi, expected", [
-    (276_207, 4_731, "NQZ26.CME"),     # today: Dec holds almost all the open interest
-    (150_000, 150_000, "NQZ26.CME"),   # level: stay until the next one is higher
-    (120_000, 180_000, "NQH27.CME"),   # Mar has overtaken Dec: switch
+@pytest.mark.parametrize("day, expected", [
+    ("2026-12-11", "NQZ26.CME"),                       # the Friday before: NQ1! still on Dec
+    ("2026-12-14 17:59-05:00", "NQZ26.CME"),           # Monday of expiry week, before the futures open
+    ("2026-12-14 18:00-05:00", "NQH27.CME"),           # Tuesday's session has opened: NQ1! is on Mar
+    ("2026-12-14T23:30:00Z", "NQH27.CME"),             # the same evening in UTC
+    ("2026-12-15", "NQH27.CME"),
+    ("2026-12-18", "NQH27.CME"),                       # expiry day
+    ("2026-12-21", "NQH27.CME"),                       # after expiry Mar is the front
 ])
-def test_switch_only_once_the_next_contracts_open_interest_is_higher(monkeypatch, front_oi, next_oi, expected):
-    oi = {"NQZ26.CME": front_oi, "NQH27.CME": next_oi}
-    monkeypatch.setattr(contracts, "fetch_open_interest", lambda t: oi[t])
-    assert contracts.active_contract("NQ", "2026-12-10") == expected
+def test_the_card_rolls_with_tradingviews_nq1_on_the_tuesday_of_expiry_week(day, expected):
+    assert contracts.active_contract("NQ", day) == expected
 
 
-def test_without_open_interest_or_a_rule_use_the_continuous_symbol():
-    assert contracts.futures_ticker("NQ", "2026-12-10") == "NQ=F"  # tests can't read open interest
+def test_the_roll_day_and_markets_without_the_rule():
+    assert contracts.roll_day("NQZ26.CME") == dt.date(2026, 12, 15)
+    assert contracts.active_contract("YM", "2026-12-15") == "YMH27.CBT"
+    assert contracts.futures_ticker("NQ", "2026-12-10") == "NQZ26.CME"   # never the continuous NQ=F
     assert contracts.active_contract("GC", "2026-12-10") is None
+    assert contracts.futures_ticker("GC", "2026-12-10") == "GC=F"
 
 
 @pytest.mark.parametrize("ticker, name", [("NQZ26.CME", "Dec 26"), ("YMH27.CBT", "Mar 27"), ("NQ=F", "front")])
@@ -87,9 +92,8 @@ def test_card_and_record_name_the_contract():
 
 
 def test_prices_come_from_our_contract(monkeypatch):
-    monkeypatch.setattr(contracts, "fetch_open_interest", {"NQZ26.CME": 1.0, "NQH27.CME": 2.0}.get)
     monkeypatch.setattr(levels_cli.market_data, "latest_price", {"NQH27.CME": 28_330.0}.get)
-    monkeypatch.setattr(contracts.pd.Timestamp, "now", classmethod(lambda cls, tz=None: pd.Timestamp("2026-12-10", tz=tz)))
+    monkeypatch.setattr(contracts.pd.Timestamp, "now", classmethod(lambda cls, tz=None: pd.Timestamp("2026-12-15", tz=tz)))
     assert levels_cli.current_prices(["NQ"]) == {"NQ": 28_330.0}
 
 
