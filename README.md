@@ -145,11 +145,13 @@ view of positioning).
 
 **On TradingView.** Each card is followed by a small **copy message**: a code box with one line per market (`NQ Z26 2026-11-16 09:45 | D F ceiling pivot floor expected-low expected-high outer-low outer-high | W … | M …`, prices to the nearest quarter point) for the TradingViewIndicators `Options-Levels` script, which also reads the card text itself. A new card (the morning card, each update) gets a new copy message right under it; an edited card (manual posts) edits its copy message too (stored as `<day>-copy` in `levels_messages.json`). 0DTE posts have none.
 
-**Which futures contract.** NQ, ES, YM and RTY levels are priced in the contract we trade: we stay on
-the current quarterly contract until the **next one's open interest is higher**, then switch
-(`contracts.py`, open interest from Yahoo's quote for each contract, e.g. `NQZ26.CME`). Yahoo's
-continuous symbols (NQ=F) roll on their own dates, and NQ Mar trades about 1% (300+ points) above
-Dec, so following them would shift every level without warning. Each snapshot records the contract
+**Which futures contract.** NQ, ES, YM and RTY levels are priced in the contract TradingView's
+continuous chart (NQ1!, ES1!, YM1!) shows, so the card and the chart agree: the front quarterly
+contract until the **Tuesday of its expiry week**, then the next one, from that CME day's 18:00 New
+York open (`contracts.py`; Market Lab's Options page uses the same rule). Until 13 Dec 2026 the card
+followed Yahoo's open interest per contract, which ran a day or more stale in the roll week, and
+fell back to Yahoo's continuous NQ=F (it stays on the old contract until expiry). NQ Mar trades about
+1% (275+ points) above Dec, so either would shift every level against the chart. Each snapshot records the contract
 its futures price came from; when the card's contract differs (a switch since the snapshot), the
 futures/ETF ratio is rescaled by the two contracts' prices now. If either price can't be fetched the
 market is left out rather than posted in the wrong contract's prices. Each card is scored against

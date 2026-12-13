@@ -1,25 +1,22 @@
 """Which futures contract the levels use for the equity-index futures (NQ, ES, YM, RTY).
 
-Our rule: stay on the current quarterly contract until the next one's open interest is
-higher, then switch. Yahoo's continuous symbols (NQ=F) roll on their own dates instead, and
-the two contracts differ by the cost of carry (NQ Mar vs Dec is about 1%, 300+ points), so
-following Yahoo's roll would shift every level on the card without warning.
+Our rule: the contract TradingView's continuous chart (NQ1!, ES1!, YM1!) shows, so the card and the chart agree on
+every level: the front quarterly contract until the Tuesday of its expiry week, then the next one, from that CME
+day's session (18:00 New York the evening before). Market Lab's Options page uses the same rule (lab.gamma).
 
-Open interest comes from Yahoo's quote for each contract (e.g. NQZ26.CME). If it can't be
-read, the instrument's continuous symbol is used as before.
+Until 13 Dec 2026 the rule followed Yahoo's open interest per contract, but that ran a day or more stale in the roll
+week (Dec 277,505 against Mar 21,365 the weekend before TradingView rolled), and when it couldn't be read the card
+fell back to Yahoo's continuous NQ=F, which stays on the old contract until expiry. The two contracts differ by the
+cost of carry (NQ Mar vs Dec is about 1%, 275+ points), so either would shift every level against the chart.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import functools
-import logging
 
 import pandas as pd
 
 from bsnn import instruments
-
-log = logging.getLogger(__name__)
 
 QUARTER_CODES = {3: "H", 6: "M", 9: "U", 12: "Z"}
 MONTHS = {code: month for month, code in QUARTER_CODES.items()}
@@ -51,36 +48,44 @@ def contract_name(ticker: str) -> str:
     return f"{dt.date(2000, MONTHS[code[-3]], 1):%b} {code[-2:]}"
 
 
-def fetch_open_interest(ticker: str) -> float:
-    import yfinance as yf
-
-    value = yf.Ticker(ticker).info.get("openInterest")
-    if value is None:
-        raise ValueError(f"Yahoo has no open interest for {ticker}")
-    return float(value)
+TV_ROLL_DAYS = 3                       # TradingView's NQ1! moves on on the Tuesday of expiry week
+FUTURES_DAY_STARTS = dt.time(18, 0)    # a CME day opens at 18:00 New York the evening before
+NY = "America/New_York"
 
 
-@functools.lru_cache(maxsize=32)
-def _active(root: str, day: dt.date) -> str | None:
-    front, following = quarterly_contracts(root, day)
-    try:
-        return following if fetch_open_interest(following) > fetch_open_interest(front) else front
-    except Exception:
-        log.warning("Open interest unavailable for %s; using the continuous contract", root, exc_info=True)
-        return None
+def contract_expiry(ticker: str) -> dt.date:
+    """"NQZ26.CME" -> 2026-12-18."""
+    code = ticker.split(".")[0]
+    return expiry(2000 + int(code[-2:]), MONTHS[code[-3]])
+
+
+def roll_day(ticker: str) -> dt.date:
+    """The CME day TradingView's continuous chart leaves ``ticker`` for the next contract: the Tuesday of its expiry
+    week (NQZ26: Tue 15 Dec 2026, so from Monday's 18:00 New York open)."""
+    return contract_expiry(ticker) - dt.timedelta(days=TV_ROLL_DAYS)
+
+
+def cme_day(when=None) -> dt.date:
+    """The CME trading day of ``when`` (default now): a time from 18:00 New York is already the next day's session.
+    A plain date ("2026-12-10") is that day."""
+    stamp = pd.Timestamp(when) if when is not None else pd.Timestamp.now(tz=NY)
+    if stamp.tzinfo is not None:
+        stamp = stamp.tz_convert(NY)
+    day = stamp.date()
+    return day + dt.timedelta(days=1) if stamp.time() >= FUTURES_DAY_STARTS else day
 
 
 def active_contract(symbol: str, day=None) -> str | None:
-    """The contract we trade for ``symbol`` on ``day`` (default today): the next quarterly one
-    once its open interest is higher, else the current one. None for markets without the rule
-    or when open interest can't be read."""
+    """The contract the card uses for ``symbol`` at ``day`` (default now; a time counts from the 18:00 open): the
+    front quarterly one until the Tuesday of its expiry week, then the next. None for markets without the rule."""
     if symbol not in EXCHANGES:
         return None
-    day = pd.Timestamp(day if day is not None else pd.Timestamp.now(tz="America/New_York")).date()
-    return _active(symbol, day)
+    session = cme_day(day)
+    front, following = quarterly_contracts(symbol, session)
+    return following if session >= roll_day(front) else front
 
 
 def futures_ticker(symbol: str, day=None) -> str:
-    """The Yahoo symbol to price ``symbol`` with: the active contract, or the instrument's
-    continuous symbol (NQ=F) when there's no rule or no open interest."""
+    """The Yahoo symbol to price ``symbol`` with: the active contract, or the instrument's continuous symbol (GC=F)
+    for markets without the rule."""
     return active_contract(symbol, day) or instruments.resolve(symbol).price_ticker

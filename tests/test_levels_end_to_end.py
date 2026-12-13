@@ -65,7 +65,7 @@ def test_morning_post_uses_fridays_prices_with_this_mornings_open_interest(home,
     card = payload["embeds"][0]
     assert card["description"].endswith("open interest from Mon 09:15.")
     assert "QQQ + NDX options read Fri 02 Oct 16:30 New York" in card["description"]
-    assert card["description"].startswith("In NQ prices. ")
+    assert card["description"].startswith("In NQ Dec 26 prices. ")  # October: the Dec contract, as NQ1!
     assert "**4,129**  ◀ PRICE NOW" in card["fields"][0]["value"]  # measured at the price when posted
     assert [f["name"] for f in card["fields"]] == ["Today", "This week (to Fri 09 Oct)", "This month (to Fri 30 Oct)",
                                                   "💡 How to read"]
@@ -88,7 +88,7 @@ def test_manual_post_in_the_session_reads_the_live_chains_for_today(home, monkey
     (payload,) = sent
     assert payload["content"].startswith("**Options levels for Monday 05 October 2026**")
     card = payload["embeds"][0]
-    assert card["description"].startswith("In NQ prices. QQQ + NDX options read Mon 05 Oct 10:35 New York")
+    assert card["description"].startswith("In NQ Dec 26 prices. QQQ + NDX options read Mon 05 Oct 10:35 New York")
     today = card["fields"][0]
     assert today["name"] == "Today" and "Nothing expires" not in today["value"]
     # Today's 1σ is the move today's expiry still prices to the close, not a whole day's.
