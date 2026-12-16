@@ -97,6 +97,42 @@ def test_prices_come_from_our_contract(monkeypatch):
     assert levels_cli.current_prices(["NQ"]) == {"NQ": 28_330.0}
 
 
+def _feeds(monkeypatch, futures=28_330.0, etf=640.0, ratio=41.25):
+    """Yahoo's futures quote (ten minutes old in the session) and the ETF at its live price, with the ratio."""
+    asked = []
+    monkeypatch.setattr(levels_cli.market_data, "latest_price", {"NQH27.CME": futures, "QQQ": etf}.get)
+    monkeypatch.setattr(levels_cli.market_data, "matching_futures_price",
+                        lambda underlying, futures_ticker, spot: asked.append((underlying, futures_ticker)) or spot * ratio)
+    monkeypatch.setattr(contracts.pd.Timestamp, "now", classmethod(lambda cls, tz=None: pd.Timestamp("2026-12-15", tz=tz)))
+    return asked
+
+
+def test_inside_the_cash_session_the_card_is_priced_live_from_its_etf(monkeypatch):
+    """15 Dec 2026: the 10:45 / 12:45 / 14:45 cards matched the market ten minutes before they posted (Yahoo's
+    futures lag); in the session the price is the ETF's live price times the shared-minute ratio."""
+    asked = _feeds(monkeypatch)
+    at_1045 = pd.Timestamp("2026-12-15 10:45", tz="America/New_York").tz_convert("UTC")
+    assert levels_cli.current_prices(["NQ"], at_1045) == {"NQ": 640.0 * 41.25}
+    assert asked == [("QQQ", "NQH27.CME")]
+
+
+def test_outside_the_session_the_card_keeps_the_futures_own_price(monkeypatch):
+    asked = _feeds(monkeypatch)
+    for when in ("2026-12-15 09:15", "2026-12-15 16:00", "2026-12-12 11:00"):    # pre-open, the close, a Saturday
+        at = pd.Timestamp(when, tz="America/New_York").tz_convert("UTC")
+        assert levels_cli.current_prices(["NQ"], at) == {"NQ": 28_330.0}
+    assert asked == []
+
+
+def test_without_the_etf_the_card_falls_back_to_the_futures_price(monkeypatch):
+    _feeds(monkeypatch)
+    def broken(*_):
+        raise ValueError("no shared minute")
+    monkeypatch.setattr(levels_cli.market_data, "matching_futures_price", broken)
+    at = pd.Timestamp("2026-12-15 12:45", tz="America/New_York").tz_convert("UTC")
+    assert levels_cli.current_prices(["NQ"], at) == {"NQ": 28_330.0}
+
+
 def test_each_card_is_scored_against_the_contract_it_was_posted_in(tmp_path):
     import json
 

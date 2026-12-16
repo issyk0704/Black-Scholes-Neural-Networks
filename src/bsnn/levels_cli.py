@@ -495,13 +495,42 @@ def contract_for(symbol: str) -> str:
     return contracts.futures_ticker(symbol)
 
 
-def current_prices(markets: list[str]) -> dict[str, float]:
-    """The latest futures price for each market, from :func:`contract_for`; one that can't be fetched
-    is left out (its card then measures levels at the snapshot's price and shows no range around price)."""
+# The US cash session (New York): its ETFs quote live, while Yahoo's futures run about ten minutes behind.
+CASH_OPEN, CASH_CLOSE = dt.time(9, 30), dt.time(16, 0)
+
+
+def in_cash_session(now: pd.Timestamp) -> bool:
+    """True from the 09:30 to the 16:00 New York cash session on a weekday."""
+    local = now.tz_convert(market_data.MARKET_TZ)
+    return local.weekday() < 5 and CASH_OPEN <= local.time() < CASH_CLOSE
+
+
+def live_price(symbol: str, contract: str) -> float:
+    """The futures price now, inside the cash session: the market's ETF (QQQ, SPY, DIA) at its live price, times the
+    ratio from the minutes both traded (market_data.matching_futures_price). Yahoo's own futures quote is about ten
+    minutes old in the session: 15 Dec 2026, at 19:06 New York its newest NQ bar was 18:56's while QQQ's was 19:06's,
+    and the 10:45 / 12:45 / 14:45 cards matched the market ten minutes before they posted, so each range was centred
+    on a stale price (NQ cards 16 Nov-15 Dec: 24-78 points off at the posting minute, 3-9 points at ten minutes)."""
+    etf = instruments.resolve(symbol).options_proxy
+    return market_data.matching_futures_price(etf, contract, market_data.latest_price(etf))
+
+
+def current_prices(markets: list[str], now: pd.Timestamp | None = None) -> dict[str, float]:
+    """The futures price for each market, in :func:`contract_for`: live from the ETF inside the cash session
+    (:func:`live_price`), else Yahoo's latest futures price (also the fallback); one that can't be fetched is left
+    out (its card then measures levels at the snapshot's price and shows no range around price)."""
+    live = in_cash_session(now if now is not None else now_utc())
     prices = {}
     for symbol in markets:
+        contract = contract_for(symbol)
+        if live and instruments.resolve(symbol) is not None:
+            try:
+                prices[symbol] = live_price(symbol, contract)
+                continue
+            except Exception as exc:
+                print(f"{symbol}: no live price from its ETF ({exc}); using the futures' own", file=sys.stderr)
         try:
-            prices[symbol] = market_data.latest_price(contract_for(symbol))
+            prices[symbol] = market_data.latest_price(contract)
         except Exception as exc:
             print(f"{symbol}: no current price ({exc})", file=sys.stderr)
     return prices
@@ -567,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     markets = [s.upper() for s in args.markets]
-    live_prices = current_prices(markets)
+    live_prices = current_prices(markets, now)
     all_levels, missing = gather_with_retries(markets, args.zero_dte, args.source, before=session.date(),
                                               prices=live_prices)
     if not args.zero_dte:
