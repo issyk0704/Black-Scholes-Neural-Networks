@@ -11,7 +11,7 @@ import pytest
 
 from conftest import is_copy
 
-from bsnn import analytics, levels as lv, levels_cli, market_data
+from bsnn import analytics, contracts, levels as lv, levels_cli, market_data
 from bsnn.features import build_dataset
 
 from conftest import make_chain
@@ -47,9 +47,15 @@ def home(monkeypatch, tmp_path):
 
 
 def run(monkeypatch, now, live, nq_price, args):
-    monkeypatch.setattr(levels_cli, "now_utc", lambda: pd.Timestamp(now))
+    """One bsnn-levels run at ``now``: the contract follows that clock too (it read the real one, so October's cards
+    turned to NQ Mar 27 once the 15 Dec 2026 roll came); QQQ quotes at nq_price / RATIO and the shared-minute ratio is
+    RATIO, so the live price in the session is nq_price, as the futures' own price is outside it."""
+    at = pd.Timestamp(now)
+    monkeypatch.setattr(levels_cli, "now_utc", lambda: at)
+    monkeypatch.setattr(contracts.pd.Timestamp, "now", classmethod(lambda cls, tz=None: at.tz_convert(tz or "UTC")))
     monkeypatch.setattr(lv.market_data, "fetch_option_chain", lambda source, save=False: live[source])
-    monkeypatch.setattr(lv.market_data, "latest_price", lambda ticker: nq_price)
+    monkeypatch.setattr(lv.market_data, "latest_price", lambda ticker: nq_price / RATIO if ticker == "QQQ" else nq_price)
+    monkeypatch.setattr(lv.market_data, "aligned_ratio", lambda underlying, futures, download=None: RATIO)
     return levels_cli.main(["--markets", "NQ", "--post"] + args)
 
 
