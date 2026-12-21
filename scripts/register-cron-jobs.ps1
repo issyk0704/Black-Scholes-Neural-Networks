@@ -31,8 +31,15 @@ $jobs = @(
     @{ Title = "BSNN watchdog (collect)"; Workflow = "watchdog.yml"; Hours = @(18); Minutes = @(15); Inputs = @{ dry_run = $false } }
 )
 
+function Read-Secret([string]$prompt) {
+    # A hidden prompt. NetworkCredential, not ConvertFrom-SecureString -AsPlainText: that one fails on an empty
+    # answer, and Enter (empty) at the GitHub token prompt means "reuse the existing jobs' token".
+    $secure = Read-Host $prompt -AsSecureString
+    return [System.Net.NetworkCredential]::new("", $secure).Password.Trim()
+}
+
 $githubToken = $null
-$cronKey = Read-Host "cron-job.org API key" -AsSecureString | ConvertFrom-SecureString -AsPlainText
+$cronKey = Read-Secret "cron-job.org API key"
 $api = @{ Authorization = "Bearer $cronKey" }
 
 # Jobs from earlier schedules, deleted if they still exist.
@@ -70,7 +77,7 @@ foreach ($job in $jobs) {
         continue
     }
     if (-not $githubToken) {
-        $githubToken = Read-Host "GitHub token (bsnn-data, Actions read/write; Enter = reuse the existing jobs' one)" -AsSecureString | ConvertFrom-SecureString -AsPlainText
+        $githubToken = Read-Secret "GitHub token (bsnn-data, Actions read/write; Enter = reuse the existing jobs' one)"
         if (-not $githubToken) {
             # The existing jobs carry the token in their request headers: read it back from cron-job.org (never shown).
             $known = $current | Where-Object { $_.url -like "https://api.github.com/repos/$repo/*/dispatches" } | Select-Object -First 1
