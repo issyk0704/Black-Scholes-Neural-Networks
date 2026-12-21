@@ -199,7 +199,10 @@ def test_a_column_without_a_pivot_says_so():
 
 
 def test_daily_levels_are_measured_at_the_futures_price(monkeypatch):
+    """Outside the cash session the card takes the futures' own price. The clock is fixed to an evening: inside
+    the session the price comes from the ETF times its ratio, so this test failed when run 09:30-16:00 New York."""
     seen = {}
+    monkeypatch.setattr(levels_cli, "now_utc", lambda: pd.Timestamp("2026-10-05 22:00", tz="UTC"))  # 18:00 NY
     monkeypatch.setattr(levels_cli, "levels_for",
                         lambda symbol, before, prefer, **kw: seen.update({symbol: kw["price_now"]}))
     monkeypatch.setattr(levels_cli.market_data, "latest_price", lambda ticker: 30_882.25)
