@@ -31,6 +31,7 @@ bsnn = "bsnn.gui.app:main"
 bsnn-train = "bsnn.train_cli:main"
 bsnn-collect = "bsnn.collect_cli:main"
 bsnn-levels = "bsnn.levels_cli:main"
+bsnn-watchdog = "bsnn.watchdog:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "bsnn.__version__" }
