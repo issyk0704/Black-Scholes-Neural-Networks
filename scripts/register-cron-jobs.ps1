@@ -7,6 +7,12 @@
 # Needs two keys, both typed into hidden prompts (never stored in a file):
 #   1. A GitHub fine-grained token: only the bsnn-data repository, Actions: Read and write.
 #   2. A cron-job.org API key: cron-job.org > Settings > API.
+# Press Enter at the GitHub token prompt to reuse the token the existing jobs already send.
+#
+# The watchdog (watchdog.yml) is started here as well as by its own GitHub schedule (21 Dec 2026: GitHub's schedule
+# did not start it once on its first day). Same New York times: 10:30 (after the card) and 18:15 (after the
+# collection). dry_run=false, as a workflow_dispatch run is a dry run by default. A second run from the other starter
+# waits for the first (one concurrency group) and finds the job done: nothing is re-run twice.
 #
 # Run from the repository root:   .\scripts\register-cron-jobs.ps1
 # Running it again updates the times of jobs that already exist (matched by title) when they differ,
@@ -21,6 +27,8 @@ $jobs = @(
     # A new card at 10:45 and 14:45, just before the 10:50 and 14:50 ICT macros (no 09:45 update since 17 Nov 2026).
     @{ Title = "BSNN levels updates"; Workflow = "levels.yml"; Hours = @(10, 12, 14); Minutes = @(45); Inputs = @{ post_now = $false } }
     @{ Title = "BSNN collect";      Workflow = "collect.yml";  Hours = @(16);     Minutes = @(30); Inputs = @{ force = $false } }
+    @{ Title = "BSNN watchdog (card)";    Workflow = "watchdog.yml"; Hours = @(10); Minutes = @(30); Inputs = @{ dry_run = $false } }
+    @{ Title = "BSNN watchdog (collect)"; Workflow = "watchdog.yml"; Hours = @(18); Minutes = @(15); Inputs = @{ dry_run = $false } }
 )
 
 $githubToken = $null
@@ -62,7 +70,17 @@ foreach ($job in $jobs) {
         continue
     }
     if (-not $githubToken) {
-        $githubToken = Read-Host "GitHub token (bsnn-data, Actions read/write)" -AsSecureString | ConvertFrom-SecureString -AsPlainText
+        $githubToken = Read-Host "GitHub token (bsnn-data, Actions read/write; Enter = reuse the existing jobs' one)" -AsSecureString | ConvertFrom-SecureString -AsPlainText
+        if (-not $githubToken) {
+            # The existing jobs carry the token in their request headers: read it back from cron-job.org (never shown).
+            $known = $current | Where-Object { $_.url -like "https://api.github.com/repos/$repo/*/dispatches" } | Select-Object -First 1
+            if (-not $known) { throw "No existing bsnn-data job to copy the token from: type the GitHub token instead." }
+            Start-Sleep -Seconds 1  # the cron-job.org API allows about one request a second
+            $detail = (Invoke-RestMethod "https://api.cron-job.org/jobs/$($known.jobId)" -Headers $api).jobDetails
+            $githubToken = "$($detail.extendedData.headers.Authorization)" -replace '^Bearer\s+', ''
+            if (-not $githubToken) { throw "Could not read the token from job $($known.jobId): type the GitHub token instead." }
+            Write-Host "Reusing the GitHub token of job $($known.jobId) ($($known.title))."
+        }
     }
     $body = @{
         job = @{
