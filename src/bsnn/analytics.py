@@ -80,9 +80,13 @@ CALENDAR_DAYS = 365  # implied vols are annualised over calendar time (see marke
 
 
 def sessions_through(first_day, last_day) -> int:
-    """Weekdays from ``first_day`` to ``last_day``, both included (at least one; holidays aren't known)."""
-    first, last = pd.Timestamp(first_day).date(), (pd.Timestamp(last_day) + pd.Timedelta(days=1)).date()
-    return max(int(np.busday_count(first, last)), 1)
+    """NYSE trading days from ``first_day`` to ``last_day``, both included (at least one).
+
+    US stock holidays don't count: Christmas week 2026 ends on a holiday Friday, the week's options expire on the
+    Thursday, and counting the Friday made the week's 1σ about 12% too wide (five sessions' share of a four-session
+    expiry)."""
+    days = pd.bdate_range(pd.Timestamp(first_day).normalize(), pd.Timestamp(last_day).normalize())
+    return max(sum(market_data.business_day(day.date()) for day in days), 1)
 
 
 def horizon_move(moves: pd.DataFrame, first_day, last_day, min_days: float = 0.02) -> dict | None:

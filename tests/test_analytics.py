@@ -59,13 +59,30 @@ def test_horizon_move_takes_the_horizons_share_of_the_sessions(flat):
     friday_before = pd.Timestamp(first["expiry"]) - pd.Timedelta(days=7)  # no expiry that early: uses the first
     move = analytics.horizon_move(moves, SNAPSHOT_DAY, friday_before)
     assert move["expiry"] == first["expiry"]
-    assert move["move"] == pytest.approx(first["move"] * np.sqrt(30 / 35))  # 30 of the expiry's 35 sessions
+    assert move["move"] == pytest.approx(first["move"] * np.sqrt(29 / 33))  # 29 of the expiry's 33 trading days (MLK Day, Presidents' Day out)
 
 
 def test_sessions_through_skips_weekends():
     assert analytics.sessions_through("2026-10-12", "2026-10-16") == 5  # Monday to Friday
     assert analytics.sessions_through("2026-10-09", "2026-10-12") == 2  # Friday and Monday
     assert analytics.sessions_through("2026-10-10", "2026-10-10") == 1  # a Saturday still counts as one
+
+
+def test_sessions_through_skips_holidays():
+    assert analytics.sessions_through("2026-12-21", "2026-12-25") == 4  # Christmas Day
+    assert analytics.sessions_through("2026-12-28", "2027-01-01") == 4  # New Year's Day
+    assert analytics.sessions_through("2027-01-18", "2027-01-22") == 4  # Martin Luther King Day
+    assert analytics.sessions_through("2026-12-25", "2026-12-25") == 1  # a holiday still counts as one
+
+
+def test_christmas_week_move_is_the_thursday_expiry_move():
+    """Christmas week 2026: the weekly options expire Thu 24 Dec. Read on Monday, the week's move (to Friday's
+    holiday or to Thursday) is the whole of that expiry's move, not five sessions' share of four."""
+    moves = pd.DataFrame({"expiry": ["2026-12-24"], "atm_iv": [0.20], "spot": [600.0], "days": [3.3],
+                          "move": [0.0]})
+    full = 600.0 * 0.20 * np.sqrt(3.3 / analytics.CALENDAR_DAYS)
+    assert analytics.horizon_move(moves, "2026-12-21", "2026-12-25")["move"] == pytest.approx(full)
+    assert analytics.horizon_move(moves, "2026-12-21", "2026-12-24")["move"] == pytest.approx(full)
 
 
 def test_horizon_move_uses_todays_expiry_until_its_last_half_hour(flat):

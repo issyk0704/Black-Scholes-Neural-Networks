@@ -91,23 +91,38 @@ def latest_snapshot(ticker: str, before=None, directory: Path | None = None) -> 
     return files[-1] if files else None
 
 
+def last_trading_day(start: pd.Timestamp, end: pd.Timestamp) -> pd.Timestamp:
+    """``end``, or the last NYSE trading day before it, never before ``start`` (Fri 25 Dec 2026 -> Thu 24 Dec)."""
+    while end > start and not market_data.business_day(end.date()):
+        end -= pd.Timedelta(days=1)
+    return end
+
+
 def horizon_ends(session) -> dict[str, pd.Timestamp]:
     """The last day of each horizon that starts with ``session``: the session itself,
-    that week's Friday and the month's last weekday (holidays aren't known). A month that
-    ends before the week does (Mon 30 Nov 2026: month 30 Nov, week Fri 4 Dec) runs to the next
-    month's last weekday instead: a month shorter than the week made its 1σ smaller than the
-    week's, and the widen check dropped every market (no card on 30 Nov 2026)."""
+    that week's last trading day (Friday, or Thursday when Friday is a holiday) and the month's
+    last trading day. A month that ends before the week does (Mon 30 Nov 2026: month 30 Nov, week
+    Fri 4 Dec) runs to the next month's last trading day instead: a month shorter than the week made
+    its 1σ smaller than the week's, and the widen check dropped every market (no card on 30 Nov 2026)."""
     day = pd.Timestamp(session).normalize()
-    week = day + pd.Timedelta(days=4 - day.weekday())
-    month = pd.offsets.BMonthEnd().rollforward(day)
+    week = last_trading_day(day, day + pd.Timedelta(days=4 - day.weekday()))
+    month = last_trading_day(day, pd.offsets.BMonthEnd().rollforward(day))
     if month < week:
-        month = pd.offsets.BMonthEnd().rollforward(month + pd.Timedelta(days=1))
+        month = last_trading_day(day, pd.offsets.BMonthEnd().rollforward(month + pd.Timedelta(days=1)))
     return {"day": day, "week": week, "month": month}
 
 
+def first_trading_day(day: pd.Timestamp) -> pd.Timestamp:
+    """``day``, or the first NYSE trading day after it (Sat 16 Jan 2027 -> Tue 19 Jan, after Martin Luther King Day)."""
+    day = pd.Timestamp(day).normalize()
+    while not market_data.business_day(day.date()):
+        day += pd.Timedelta(days=1)
+    return day
+
+
 def next_session(after) -> pd.Timestamp:
-    """The first weekday after ``after``."""
-    return pd.Timestamp(np.busday_offset(pd.Timestamp(after).date(), 1, roll="forward"))
+    """The first NYSE trading day after ``after``."""
+    return first_trading_day(pd.Timestamp(after).normalize() + pd.Timedelta(days=1))
 
 
 MARKET_CLOSE = dt.time(16, 0)  # New York
@@ -117,8 +132,8 @@ def session_for(snapshot_time: pd.Timestamp) -> pd.Timestamp:
     """The trading day a chain's levels are for: the snapshot's own day if it was read
     before that day's close (a live chain), otherwise the next weekday."""
     day = pd.Timestamp(snapshot_time.date())
-    if day.weekday() >= 5:
-        return pd.Timestamp(np.busday_offset(day.date(), 0, roll="forward"))
+    if not market_data.business_day(day.date()):
+        return first_trading_day(day)
     return day if snapshot_time.time() < MARKET_CLOSE else next_session(day)
 
 
