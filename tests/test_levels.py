@@ -436,7 +436,10 @@ def test_compute_zero_dte_falls_back_to_nearest_expiry():
     ("2026-10-30", "2026-10-30", "2026-10-30"),  # the month's last weekday
     ("2026-05-29", "2026-05-29", "2026-05-29"),  # Friday 29 May; 31 May is a Sunday
     ("2026-11-30", "2026-12-04", "2026-12-31"),  # Monday month end: month runs to December's end
-    ("2026-12-28", "2027-01-01", "2027-01-29"),  # month ends Thu 31 Dec, before Friday 1 Jan
+    ("2026-12-28", "2026-12-31", "2026-12-31"),  # Fri 1 Jan is a holiday: week and month both end Thu 31 Dec
+    ("2026-12-21", "2026-12-24", "2026-12-31"),  # Fri 25 Dec is a holiday: the week ends Thu 24 Dec
+    ("2026-12-24", "2026-12-24", "2026-12-31"),  # Christmas Eve: the week ends today
+    ("2027-03-22", "2027-03-25", "2027-03-31"),  # Good Friday 26 Mar 2027
 ])
 def test_horizon_ends(session, week, month):
     ends = lv.horizon_ends(session)
@@ -464,6 +467,15 @@ def test_live_chain_without_a_date_gives_todays_levels():
 def test_next_session_skips_the_weekend():
     assert lv.next_session("2026-10-08") == pd.Timestamp("2026-10-09")
     assert lv.next_session("2026-10-09") == pd.Timestamp("2026-10-12")
+
+
+def test_next_session_skips_holidays():
+    assert lv.next_session("2026-12-24") == pd.Timestamp("2026-12-28")   # Christmas Day
+    assert lv.next_session("2026-12-31") == pd.Timestamp("2027-01-04")   # New Year's Day
+    assert lv.next_session("2027-01-15") == pd.Timestamp("2027-01-19")   # Martin Luther King Day
+    # after the close on Christmas Eve, and on the Saturday before Martin Luther King Day
+    assert lv.session_for(pd.Timestamp("2026-12-24 16:30", tz="America/New_York")) == pd.Timestamp("2026-12-28")
+    assert lv.session_for(pd.Timestamp("2027-01-16 11:00", tz="America/New_York")) == pd.Timestamp("2027-01-19")
 
 
 FRIDAY_CLOSE = "2026-10-02T20:30:00+00:00"  # 16:30 New York, after the close
