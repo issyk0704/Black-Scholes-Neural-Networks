@@ -133,6 +133,18 @@ def test_without_the_etf_the_card_falls_back_to_the_futures_price(monkeypatch):
     assert levels_cli.current_prices(["NQ"], at) == {"NQ": 28_330.0}
 
 
+@pytest.mark.parametrize("ticker, after", [("NQZ26.CME", "NQH27.CME"), ("ESH27.CME", "ESM27.CME"),
+                                           ("YMU27.CBT", "YMZ27.CBT")])
+def test_the_contract_after(ticker, after):
+    assert contracts.following(ticker) == after
+
+
+def test_a_contract_has_expired_the_day_after_its_last():
+    assert not contracts.has_expired("NQZ26.CME", "2026-12-18")
+    assert contracts.has_expired("NQZ26.CME", "2026-12-19")
+    assert not contracts.has_expired("NQ=F", "2030-01-01") and not contracts.has_expired("GC=F", "2030-01-01")
+
+
 def test_each_card_is_scored_against_the_contract_it_was_posted_in(tmp_path):
     import json
 

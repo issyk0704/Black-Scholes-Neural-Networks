@@ -48,6 +48,47 @@ def test_an_unfinished_horizon_is_not_scored():
     assert sc.score_card(card(), midday) is None
 
 
+def test_a_half_day_is_finished_at_its_early_close():
+    """Thu 24 Dec 2026 closed at 13:00, so its last bar is 12:55: Monday's scorecard left the day and the week out."""
+    eve = bars({"2026-12-24": (1008.0, 990.0, 1003.0)}).between_time("09:30", "12:55")
+    day = card(session="2026-12-24", end="2026-12-24")
+    assert sc.score_card(day, eve)["ceiling_held"] == 1.0
+    assert sc.score_card(day, eve.between_time("09:30", "12:50")) is None  # read before that close
+    full = bars({"2026-12-23": (1008.0, 990.0, 1003.0)}).between_time("09:30", "12:55")
+    assert sc.score_card(card(session="2026-12-23", end="2026-12-23"), full) is None
+
+
+def two_contracts():
+    """December 2026 near the roll: the next contract trades 275 higher, and Yahoo's continuous symbol moves on to it
+    during Monday the 14th."""
+    days = ["2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-21"]
+    old = bars({day: (1006.0 + n, 994.0 + n, 1000.0 + n) for n, day in enumerate(days)})
+    front, following = old.copy(), old + 275
+    moved = front.index >= pd.Timestamp("2026-12-14 11:00", tz="America/New_York")
+    front[moved] = following[moved]
+    return old, front, following
+
+
+def test_an_expired_contract_is_carried_on_in_its_own_prices():
+    old, front, following = two_contracts()
+    pd.testing.assert_frame_equal(sc.carried_bars(front, following), old, check_freq=False)
+    with pytest.raises(ValueError):
+        sc.carried_bars(following, following)  # nothing left that shows the old contract: no guess
+
+
+def test_levels_posted_before_the_roll_are_scored_after_it(monkeypatch):
+    old, front, following = two_contracts()
+    monkeypatch.setattr(sc, "download_bars", {"NQ=F": front, "NQH27.CME": following}.__getitem__)
+    month = card(session="2026-12-10", covers="month", end="2026-12-21")
+    result = sc.score_card(month, sc.fetch_bars("NQZ26.CME", "2026-12-22"))
+    assert (result["ceiling_held"], result["floor_held"]) == (0.0, 0.0)  # high 1,010 on the 21st, low 994 on the 10th
+    asked = []
+    monkeypatch.setattr(sc, "download_bars", asked.append)
+    sc.fetch_bars("NQZ26.CME", "2026-12-18")  # its last day: still its own bars
+    sc.fetch_bars("NQ=F", "2026-12-22")
+    assert asked == ["NQZ26.CME", "NQ=F"]
+
+
 def test_a_week_column_uses_every_session_to_its_end():
     week = card(covers="week", end="2026-11-10")
     result = sc.score_card(week, bars({"2026-11-09": (1005.0, 997.0, 1001.0), "2026-11-10": (1012.0, 999.0, 1011.0)}))

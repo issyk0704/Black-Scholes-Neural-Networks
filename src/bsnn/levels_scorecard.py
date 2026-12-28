@@ -27,11 +27,12 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-from bsnn import instruments, market_data
+from bsnn import contracts, instruments, market_data
 from bsnn.levels import first_trading_day
 from bsnn.levels_record import STRADDLE_SHARE
 
 SESSION_OPEN, SESSION_CLOSE = "09:30", "15:55"  # 5-minute bars starting in the New York cash session
+HALF_DAY_CLOSE = "12:55"                        # the last of them when US stocks close at 13:00
 CHANCE_INSIDE_EXPECTED = float(2 * norm.cdf(STRADDLE_SHARE) - 1)
 KEY = ["session", "symbol", "covers"]
 COLUMNS = KEY + ["end", "ceiling_held", "ceiling_chance", "floor_held", "floor_chance", "inside_expected"]
@@ -62,13 +63,36 @@ def morning_cards(directory: Path) -> pd.DataFrame:
 
 # --- Prices ------------------------------------------------------------------------
 
-def fetch_bars(ticker: str) -> pd.DataFrame:
-    """The last 60 days of 5-minute bars of a futures symbol (e.g. NQZ26.CME) in the New York cash session."""
+def download_bars(ticker: str) -> pd.DataFrame:
+    """The last 60 days of 5-minute bars of a futures symbol (e.g. NQH27.CME) in the New York cash session."""
     import yfinance as yf
 
     bars = yf.Ticker(ticker).history(period="60d", interval="5m", auto_adjust=False)
+    if bars.empty:
+        raise ValueError("Yahoo has none")
     bars.index = bars.index.tz_convert(market_data.MARKET_TZ)
     return bars.between_time(SESSION_OPEN, SESSION_CLOSE)[["High", "Low", "Close"]]
+
+
+def fetch_bars(ticker: str, day=None) -> pd.DataFrame:
+    """:func:`download_bars`, also for a contract that has expired by ``day`` (default today): Yahoo drops those, so
+    a level posted in one (the month's in early December, to 31 December) could never be scored."""
+    if not contracts.has_expired(ticker, day):
+        return download_bars(ticker)
+    front = instruments.resolve(contracts.root(ticker)).price_ticker
+    return carried_bars(download_bars(front), download_bars(contracts.following(ticker)))
+
+
+def carried_bars(front: pd.DataFrame, following: pd.DataFrame) -> pd.DataFrame:
+    """An expired contract's bars, carried on in its own prices: Yahoo's continuous symbol (``front``) to the last
+    full day it still showed that contract, then the ``following`` contract's less the gap between the two that day."""
+    gap = (following["Close"] - front["Close"]).dropna()
+    by_day = gap.groupby(gap.index.date)
+    apart = by_day.median()[by_day.apply(lambda day: bool((day != 0).all()))]
+    if apart.empty:
+        raise ValueError("no day shows both contracts")
+    last = apart.index[-1]
+    return pd.concat([front[front.index.date <= last], following[following.index.date > last] - apart.iloc[-1]])
 
 
 def _finished(bars: pd.DataFrame, end: pd.Timestamp) -> bool:
@@ -77,7 +101,8 @@ def _finished(bars: pd.DataFrame, end: pd.Timestamp) -> bool:
         return False
     last = bars.index[-1]
     last_day = last.tz_localize(None).normalize()
-    return last_day > end or (last_day == end and last.time() >= pd.Timestamp(SESSION_CLOSE).time())
+    close = HALF_DAY_CLOSE if market_data.early_close(end.date()) else SESSION_CLOSE
+    return last_day > end or (last_day == end and last.time() >= pd.Timestamp(close).time())
 
 
 # --- Scoring -----------------------------------------------------------------------

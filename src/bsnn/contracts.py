@@ -59,6 +59,21 @@ def contract_expiry(ticker: str) -> dt.date:
     return expiry(2000 + int(code[-2:]), MONTHS[code[-3]])
 
 
+def root(ticker: str) -> str:
+    """"NQZ26.CME" -> "NQ"."""
+    return ticker.split(".")[0][:-3]
+
+
+def following(ticker: str) -> str:
+    """"NQZ26.CME" -> "NQH27.CME"."""
+    return quarterly_contracts(root(ticker), contract_expiry(ticker) + dt.timedelta(days=1), count=1)[0]
+
+
+def has_expired(ticker: str, day=None) -> bool:
+    """Whether ``ticker`` is a quarterly contract past its last day at ``day`` (default now)."""
+    return contract_name(ticker) != "front" and contract_expiry(ticker) < cme_day(day)
+
+
 def roll_day(ticker: str) -> dt.date:
     """The CME day TradingView's continuous chart leaves ``ticker`` for the next contract: the Tuesday of its expiry
     week (NQZ26: Tue 15 Dec 2026, so from Monday's 18:00 New York open)."""
