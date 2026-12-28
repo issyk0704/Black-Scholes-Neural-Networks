@@ -48,6 +48,16 @@ def test_an_unfinished_horizon_is_not_scored():
     assert sc.score_card(card(), midday) is None
 
 
+def test_a_half_day_is_finished_at_its_early_close():
+    """Thu 24 Dec 2026 closed at 13:00, so its last bar is 12:55: Monday's scorecard left the day and the week out."""
+    eve = bars({"2026-12-24": (1008.0, 990.0, 1003.0)}).between_time("09:30", "12:55")
+    day = card(session="2026-12-24", end="2026-12-24")
+    assert sc.score_card(day, eve)["ceiling_held"] == 1.0
+    assert sc.score_card(day, eve.between_time("09:30", "12:50")) is None  # read before that close
+    full = bars({"2026-12-23": (1008.0, 990.0, 1003.0)}).between_time("09:30", "12:55")
+    assert sc.score_card(card(session="2026-12-23", end="2026-12-23"), full) is None
+
+
 def test_a_week_column_uses_every_session_to_its_end():
     week = card(covers="week", end="2026-11-10")
     result = sc.score_card(week, bars({"2026-11-09": (1005.0, 997.0, 1001.0), "2026-11-10": (1012.0, 999.0, 1011.0)}))

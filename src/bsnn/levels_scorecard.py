@@ -32,6 +32,7 @@ from bsnn.levels import first_trading_day
 from bsnn.levels_record import STRADDLE_SHARE
 
 SESSION_OPEN, SESSION_CLOSE = "09:30", "15:55"  # 5-minute bars starting in the New York cash session
+HALF_DAY_CLOSE = "12:55"                        # the last of them when US stocks close at 13:00
 CHANCE_INSIDE_EXPECTED = float(2 * norm.cdf(STRADDLE_SHARE) - 1)
 KEY = ["session", "symbol", "covers"]
 COLUMNS = KEY + ["end", "ceiling_held", "ceiling_chance", "floor_held", "floor_chance", "inside_expected"]
@@ -77,7 +78,8 @@ def _finished(bars: pd.DataFrame, end: pd.Timestamp) -> bool:
         return False
     last = bars.index[-1]
     last_day = last.tz_localize(None).normalize()
-    return last_day > end or (last_day == end and last.time() >= pd.Timestamp(SESSION_CLOSE).time())
+    close = HALF_DAY_CLOSE if market_data.early_close(end.date()) else SESSION_CLOSE
+    return last_day > end or (last_day == end and last.time() >= pd.Timestamp(close).time())
 
 
 # --- Scoring -----------------------------------------------------------------------
