@@ -162,7 +162,7 @@ updates are always separate messages.
 (09:30-16:00) and saves them to `data/levels_scores.csv` (Yahoo keeps only about 60 days of
 5-minute bars): did the ceiling hold, did the floor hold, did the close land inside the expected
 range, each set against chance (how often a level that far away holds anyway, 2·Φ(d/σ) − 1).
-**Monday's card** ends with last week's scorecard and **the month's first card** with last month's,
+**The week's first card** (Monday's, or Tuesday's after a Monday holiday) ends with last week's scorecard and **the month's first card** with last month's,
 plus how the week's or month's own levels did and a running verdict since 13 Oct. NQ, ES and YM
 move together, so the verdict counts three markets on one day as about one test.
 

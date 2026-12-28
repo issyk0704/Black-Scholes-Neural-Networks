@@ -8,6 +8,7 @@ from conftest import fits_discord
 from scipy.stats import norm
 
 from bsnn import levels_scorecard as sc
+from bsnn import market_data
 
 
 def bars(days: dict[str, tuple[float, float, float]]) -> pd.DataFrame:
@@ -102,10 +103,23 @@ def test_a_failed_download_leaves_the_scores_as_they_were(tmp_path):
     ("2026-11-02", ("month", "2026-10-01", "2026-10-31")),  # first weekday of November: last month wins
     ("2026-12-01", ("month", "2026-11-01", "2026-11-30")),  # a Tuesday that starts the month
     ("2026-11-10", None),
+    ("2027-01-04", ("month", "2026-12-01", "2026-12-31")),  # Fri 1 Jan is a holiday, without a card
+    ("2027-01-19", ("week", "2027-01-11", "2027-01-15")),   # Mon 18 Jan is one too: Tuesday is the week's first card
+    ("2027-01-11", ("week", "2027-01-04", "2027-01-08")),
+    ("2027-01-20", None),
 ])
 def test_scorecard_period(session, expected):
     period = sc.scorecard_period(session)
     assert (period if period is None else (period[0], f"{period[1]:%Y-%m-%d}", f"{period[2]:%Y-%m-%d}")) == expected
+
+
+def test_every_week_and_month_gets_its_scorecard_on_its_first_card():
+    days = pd.Series([d for d in pd.bdate_range("2026-12-01", "2028-12-29") if market_data.business_day(d.date())])
+    week_starts, month_starts = (set(days.groupby(days.dt.to_period(p)).min()) for p in ("W", "M"))
+    for day in days:
+        period = sc.scorecard_period(day)
+        due = "month" if day in month_starts else "week" if day in week_starts else None
+        assert (period[0] if period else None) == due, f"{day:%a %d %b %Y}"
 
 
 def scores(rows):
