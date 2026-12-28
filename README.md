@@ -155,7 +155,7 @@ fell back to Yahoo's continuous NQ=F (it stays on the old contract until expiry)
 its futures price came from; when the card's contract differs (a switch since the snapshot), the
 futures/ETF ratio is rescaled by the two contracts' prices now. If either price can't be fetched the
 market is left out rather than posted in the wrong contract's prices. Each card is scored against
-the bars of the contract it was posted in. `--new-message` posts a separate card instead (later edits update that one). 0DTE
+the bars of the contract it was posted in, carried on in that contract's prices once it has expired. `--new-message` posts a separate card instead (later edits update that one). 0DTE
 updates are always separate messages.
 
 **Scorecards.** Every card scores the finished morning cards against the New York cash session
