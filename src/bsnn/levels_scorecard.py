@@ -1,4 +1,4 @@
-"""How the posted levels did: a scorecard for last week (on Monday's card) and last month
+"""How the posted levels did: a scorecard for last week (on the week's first card) and last month
 (on the month's first card), plus the running total.
 
 Each morning card (the day's "scheduled" record in ``data/levels``) is scored against the
@@ -28,6 +28,7 @@ import pandas as pd
 from scipy.stats import norm
 
 from bsnn import instruments, market_data
+from bsnn.levels import first_trading_day
 from bsnn.levels_record import STRADDLE_SHARE
 
 SESSION_OPEN, SESSION_CLOSE = "09:30", "15:55"  # 5-minute bars starting in the New York cash session
@@ -139,14 +140,15 @@ def update_scores(store: Path, records: Path, bars_for=None) -> pd.DataFrame:
 
 def scorecard_period(session) -> tuple[str, pd.Timestamp, pd.Timestamp] | None:
     """("month" | "week", first day, last day) of the period to review on ``session``'s card:
-    last month on the month's first weekday, else last week on a Monday; None on other days."""
+    last month on the month's first trading day, else last week on the week's; None on other days.
+    A holiday has no card: by the weekday alone, December 2026 was due on Fri 1 Jan and never shown."""
     day = pd.Timestamp(session).normalize()
-    first_weekday = pd.Timestamp(np.busday_offset(day.replace(day=1).date(), 0, roll="forward"))
-    if day == first_weekday:
-        end = day.replace(day=1) - pd.Timedelta(days=1)
+    month_start, monday = day.replace(day=1), day - pd.Timedelta(days=day.weekday())
+    if day == first_trading_day(month_start):
+        end = month_start - pd.Timedelta(days=1)
         return "month", end.replace(day=1), end
-    if day.weekday() == 0:
-        return "week", day - pd.Timedelta(days=7), day - pd.Timedelta(days=3)
+    if day == first_trading_day(monday):
+        return "week", monday - pd.Timedelta(days=7), monday - pd.Timedelta(days=3)
     return None
 
 
